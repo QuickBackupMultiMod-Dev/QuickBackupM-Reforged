@@ -263,6 +263,37 @@ class ServerLifecycleTest extends FunctionalTestBase {
     }
 
     /**
+     * Regression test for the full backup interval (issue #62): the interval has to be counted from the
+     * newest full backup, not from the total number of rows. Prune keeps that total near {@code
+     * maxAmount}, so the old {@code size % interval == 0} check was true after almost every prune round
+     * and a full backup ended up being written eleven to thirteen times a day.
+     */
+    @ParameterizedTest(name = "{0} / {1} — full backups keep their interval (#62)")
+    @MethodSource("serverMatrix")
+    void fullBackupsKeepTheirInterval(String mc, String loader) {
+        runner.run(mc, loader, "server", "full-interval", () -> {
+            ModConfigFile modConfig = ModConfigFile.deterministic().withFullBackups(3, 5);
+
+            try (ServerRun run = ServerRun.provision(config, mc, loader, "full-interval", modConfig)) {
+                run.boot();
+
+                for (int i = 1; i <= 7; i++) {
+                    run.makeBackup("interval" + i);
+                }
+
+                // Backup #1 makes the baseline full backup because the store had none yet, then one is
+                // due every third backup: #4 and #7. Three in total — the old total-based check would
+                // have landed on #3 and #6 instead, and again after every prune round.
+                assertEquals(3, run.store().fullBackups().size(),
+                    "7 backups with fullBackupInterval=3 must produce 3 full backups (the baseline plus "
+                        + "one every third backup)");
+
+                run.stop();
+            }
+        });
+    }
+
+    /**
      * Regression test for schedules interfering with one another: resetting the backup timer used to
      * tear down the shared Quartz scheduler and take the unrelated schedules with it.
      */
