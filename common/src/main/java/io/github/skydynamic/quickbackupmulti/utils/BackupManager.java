@@ -118,7 +118,10 @@ public class BackupManager {
     }
 
     private static void makeFullBackup() {
-        if (QuickbackupmultiReforged.getModConfig().getFullBackupInterval() == -1) {
+        int interval = QuickbackupmultiReforged.getModConfig().getFullBackupInterval();
+        // -1 is the "off" sentinel this method has always honoured. Any other non-positive value cannot
+        // describe an interval either — 0 used to divide by zero — so it is treated as off as well.
+        if (interval < 1) {
             return;
         }
 
@@ -127,9 +130,11 @@ public class BackupManager {
             storeFullBackup();
         } else {
             List<StorageInfo> storageInfoList = QuickbackupmultiReforged.getDatabase().getAllStorageInfo();
-            List<StorageInfo> incrementalBackups = storageInfoList.stream().filter(StorageInfo::getUseIncrementalStorage).toList();
             List<StorageInfo> fullBackups = storageInfoList.stream().filter(it -> !it.getUseIncrementalStorage()).toList();
-            if (!incrementalBackups.isEmpty() && incrementalBackups.size() % QuickbackupmultiReforged.getModConfig().getFullBackupInterval() == 0) {
+            // Count what was added since the newest full backup instead of the size of the store: prune
+            // keeps the total near maxAmount, so `size % interval == 0` was true after almost every
+            // prune round and the full backups drifted away from the configured interval (issue #62).
+            if (FullBackupIntervalPolicy.isDue(storageInfoList, interval)) {
                 // Room has to be made for the full backup that is about to be created, so prune down
                 // to saveFullBackupCount - 1. Every removal drops the database row as well: deleting
                 // only the directory used to leave the record behind, so the same (already deleted)
